@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>La Colina de la Energía Pro+</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: Arial;
+            background: #7ec8e3;
+        }
+
+        #ui {
+            position: fixed;
+            top: 15px;
+            left: 15px;
+            padding: 15px 20px;
+            background: rgba(255,255,255,0.9);
+            border-radius: 10px;
+            font-size: 18px;
+            white-space: pre-line;
+        }
+
+        #msg {
+            position: fixed;
+            top: 70px;
+            left: 15px;
+            padding: 12px 15px;
+            background: rgba(255,255,255,0.8);
+            border-radius: 8px;
+            font-size: 16px;
+            display: none;
+        }
+
+        #winScreen {
+            position: fixed;
+            top: 0; 
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.8);
+            color: white;
+            display: none;
+            font-size: 40px;
+            text-align: center;
+            padding-top: 200px;
+        }
+    </style>
+</head>
+<body>
+
+<div id="ui">Energía Potencial: 0 J</div>
+<div id="msg"></div>
+<div id="winScreen">¡Ganaste! 🎉<br><br>Recargue la página para jugar otra vez.</div>
+
+<canvas id="game"></canvas>
+
+<script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+
+    // TERRENO ALEATORIO SUAVE
+    const hill = [];
+    const width = 6000;
+
+    const layers = [];
+    for (let i = 0; i < 5; i++) {
+        layers.push({
+            amp: 50 + Math.random() * 200,
+            freq: 0.0005 + Math.random() * 0.005,
+            phase: Math.random() * Math.PI * 2
+        });
+    }
+
+    for (let x = 0; x < width; x++) {
+        let y = 350;
+        layers.forEach(l => {
+            y += Math.sin(x * l.freq + l.phase) * l.amp;
+        });
+        hill.push({ x, y });
+    }
+
+    // JUGADOR
+    const player = {
+        x: 150,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        size: 45,
+        onGround: false,
+        lastY: 0
+    };
+
+    let gravity = 0.55;
+    let speed = 0.4;
+    let friction = 0.9;
+    let jumpForce = -12;
+
+    // CONTROLES
+    let keys = {};
+    document.addEventListener("keydown", e => keys[e.key] = true);
+    document.addEventListener("keyup", e => keys[e.key] = false);
+
+    // MONEDAS
+    const coins = [];
+    for (let i = 0; i < 30; i++) {
+        let cx = Math.random() * width;
+        let cy = hill[Math.floor(cx)].y - 60;
+        coins.push({ x: cx, y: cy, collected: false });
+    }
+
+    // OBSTÁCULOS
+    const obstacles = [];
+    for (let i = 0; i < 15; i++) {
+        let ox = 500 + Math.random() * (width - 1000);
+        let oy = hill[Math.floor(ox)].y - 30;
+        obstacles.push({ x: ox, y: oy });
+    }
+
+    // META FINAL
+    const goal = {
+        x: width - 200,
+        y: hill[width - 200].y - 120
+    };
+
+    let cameraX = 0;
+    let cameraY = 0;
+
+    // INDICADORES DE ENERGÍA
+    let lastEp = 0;
+    let lastEc = 0;
+
+    function showMsg(text) {
+        const msg = document.getElementById("msg");
+        msg.innerText = text;
+        msg.style.display = "block";
+        setTimeout(() => msg.style.display = "none", 1800);
+    }
+
+    function win() {
+        document.getElementById("winScreen").style.display = "block";
+    }
+
+    // LOOP PRINCIPAL
+    function loop() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Movimiento horizontal
+        if (keys["ArrowRight"]) player.vx += speed;
+        if (keys["ArrowLeft"]) player.vx -= speed;
+
+        // Salto
+        if (keys[" "] && player.onGround) {
+            player.vy = jumpForce;
+            player.onGround = false;
+        }
+
+        player.vx *= friction;
+        player.vy += gravity;
+        player.x += player.vx;
+        player.y += player.vy;
+
+        if (player.x < 0) player.x = 0;
+        if (player.x > width - 1) player.x = width - 1;
+
+        // Colisión con el suelo
+        let floorY = hill[Math.floor(player.x)].y;
+        if (player.y > floorY - player.size) {
+            player.y = floorY - player.size;
+            player.vy = 0;
+            player.onGround = true;
+        } else {
+            player.onGround = false;
+        }
+
+        // Cámara
+        cameraX = player.x - canvas.width / 2;
+        cameraX = Math.max(0, Math.min(cameraX, width - canvas.width));
+
+        cameraY = player.y - canvas.height / 2;
+        cameraY = Math.max(0, cameraY); // Evita que la cámara suba demasiado
+
+        // Dibujar colina
+        ctx.beginPath();
+        ctx.moveTo(hill[0].x - cameraX, hill[0].y - cameraY);
+        for (let i = 1; i < hill.length; i++) {
+            ctx.lineTo(hill[i].x - cameraX, hill[i].y - cameraY);
+        }
+        ctx.lineTo(width - cameraX, canvas.height);
+        ctx.lineTo(0 - cameraX, canvas.height);
+        ctx.closePath();
+        ctx.fillStyle = "#2ecc71";
+        ctx.fill();
+
+        // Dibujar monedas
+        coins.forEach(c => {
+            if (!c.collected) {
+                ctx.fillStyle = "gold";
+                ctx.beginPath();
+                ctx.arc(c.x - cameraX, c.y - cameraY, 12, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            if (!c.collected && Math.hypot(player.x - c.x, player.y - c.y) < 40) {
+                c.collected = true;
+                showMsg("¡Moneda de energía +50 J!");
+            }
+        });
+
+        // Dibujar obstáculos
+        obstacles.forEach(o => {
+            ctx.fillStyle = "#8b4513";
+            ctx.fillRect(o.x - cameraX, o.y - cameraY, 40, 40);
+
+            if (Math.abs(player.x - o.x) < 40 &&
+                Math.abs(player.y - o.y) < 40) {
+                player.vx = -player.vx * 0.5;
+                showMsg("¡Choque! Pierdes energía!");
+            }
+        });
+
+        // META
+        ctx.fillStyle = "blue";
+        ctx.fillRect(goal.x - cameraX, goal.y - cameraY, 60, 120);
+
+        if (Math.abs(player.x - goal.x) < 50) win();
+
+        // Color de pelota
+        let color = "yellow";
+        if (player.y > player.lastY) color = "blue";
+        else if (player.y < player.lastY) color = "red";
+
+        player.lastY = player.y;
+
+        // Dibujar jugador
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(player.x - cameraX, player.y - cameraY, player.size/2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // ENERGÍAS
+        let Ep = Math.max(0, (floorY - player.y) * 8);
+        let velocidad = Math.sqrt(player.vx * player.vx + player.vy * player.vy);
+        let Ec = 0.5 * velocidad * velocidad * 5;
+
+        // Indicadores ↑ ↓
+        let epArrow = Ep > lastEp ? " ↑" : Ep < lastEp ? " ↓" : "";
+        let ecArrow = Ec > lastEc ? " ↑" : Ec < lastEc ? " ↓" : "";
+
+        lastEp = Ep;
+        lastEc = Ec;
+
+        document.getElementById("ui").innerText =
+            "Energía Potencial: " + Ep.toFixed(1) + " J" + epArrow + "\n" +
+            "Energía Cinética: " + Ec.toFixed(1) + " J" + ecArrow;
+
+        requestAnimationFrame(loop);
+    }
+
+    loop();
+</script>
+
+</body>
+</html>
+
